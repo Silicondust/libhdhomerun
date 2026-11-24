@@ -118,10 +118,10 @@ uint8_t *hdhomerun_pkt_read_tlv(struct hdhomerun_pkt_t *pkt, uint8_t *ptag, size
 	*ptag = hdhomerun_pkt_read_u8(pkt);
 	*plength = hdhomerun_pkt_read_var_length(pkt);
 
-	if (pkt->pos + *plength > pkt->end) {
+	if (*plength > (size_t)(pkt->end - pkt->pos)) {
 		return NULL;
 	}
-	
+
 	return pkt->pos + *plength;
 }
 
@@ -196,12 +196,13 @@ int hdhomerun_pkt_open_frame(struct hdhomerun_pkt_t *pkt, uint16_t *ptype)
 
 	*ptype = hdhomerun_pkt_read_u16(pkt);
 	size_t length = hdhomerun_pkt_read_u16(pkt);
-	pkt->pos += length;
 
-	if (pkt->pos + 4 > pkt->end) {
+	if (length + 4 > (size_t)(pkt->end - pkt->pos)) {
 		pkt->pos = pkt->start;
 		return 0;
 	}
+
+	pkt->pos += length;
 
 	uint32_t calc_crc = hdhomerun_pkt_calc_crc(pkt->start, pkt->pos);
 
