@@ -50,6 +50,7 @@ struct hdhomerun_debug_t
 	thread_task_t thread;
 	volatile bool enabled;
 	volatile bool terminate;
+	volatile bool output_failed;
 	char *prefix;
 
 	thread_mutex_t print_lock;
@@ -147,6 +148,7 @@ void hdhomerun_debug_close(struct hdhomerun_debug_t *dbg, uint64_t timeout)
 	thread_mutex_lock(&dbg->send_lock);
 	hdhomerun_debug_close_internal(dbg);
 	dbg->connect_delay = 0;
+	dbg->output_failed = false;
 	thread_mutex_unlock(&dbg->send_lock);
 }
 
@@ -171,6 +173,7 @@ void hdhomerun_debug_set_filename(struct hdhomerun_debug_t *dbg, const char *fil
 
 	hdhomerun_debug_close_internal(dbg);
 	dbg->connect_delay = 0;
+	dbg->output_failed = false;
 
 	if (dbg->file_name) {
 		free(dbg->file_name);
@@ -243,6 +246,10 @@ void hdhomerun_debug_flush(struct hdhomerun_debug_t *dbg, uint64_t timeout)
 	timeout = getcurrenttime() + timeout;
 
 	while (getcurrenttime() < timeout) {
+		if (!dbg->enabled || dbg->output_failed) {
+			return;
+		}
+
 		thread_mutex_lock(&dbg->queue_lock);
 		struct hdhomerun_debug_message_t *message = dbg->queue_head;
 		thread_mutex_unlock(&dbg->queue_lock);
@@ -451,10 +458,12 @@ static void hdhomerun_debug_thread_execute(void *arg)
 		}
 
 		if (!hdhomerun_debug_output_message(dbg, message)) {
-			msleep_approx(1000);
+			dbg->output_failed = true;
+			thread_cond_wait_with_timeout(&dbg->queue_cond, 1000);
 			continue;
 		}
 
+		dbg->output_failed = false;
 		hdhomerun_debug_pop_and_free_message(dbg);
 	}
 }
